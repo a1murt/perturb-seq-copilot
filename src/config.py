@@ -10,6 +10,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Optional
 
+# Mandatory research-use-only disclaimer (rule 15). Surfaced verbatim in the
+# report, the UI, and interpretation outputs.
+RUO_DISCLAIMER = (
+    "For research use only. Not intended for diagnosis, treatment decisions, "
+    "patient management, or clinical interpretation. AI-generated hypotheses "
+    "require independent experimental validation."
+)
+
 
 @dataclass(frozen=True)
 class Config:
@@ -30,6 +38,17 @@ class Config:
     control_label_value: str = "control"
     low_quality_col: str = "low_quality"   # absent in Shifrut; QC recomputes
     guide_id_col: str = "guide_id"
+
+    # Donor / biological-replicate grouping for donor-aware PSEUDOBULK DE
+    # (rules 3-5). Shifrut encodes 2 donors in "patient" (D1/D2). If this column
+    # is absent in an upload, or too few donors are present, the run is flagged
+    # exploratory and no confirmatory p-values are reported (rule 5).
+    donor_col: str = "patient"
+
+    # Perturbation modality drives terminology (rule 1). Shifrut is a Cas9
+    # screen -> a genuine "knockout" design, so "knockout" is the correct term
+    # here. CRISPRi datasets (e.g. the Marson VCP screen) MUST set "knockdown".
+    perturbation_modality: str = "knockout"   # "knockout" | "knockdown"
 
     # Species / mito prefix (auto-detected in qc.py; this is the default).
     species: str = "human"          # "human" -> MT-, "mouse" -> mt-
@@ -65,10 +84,17 @@ class Config:
     # Differential expression (Phase 3)                                  #
     # ------------------------------------------------------------------ #
     min_cells_per_pert: int = 30     # below this -> flagged "underpowered"
-    de_method: str = "wilcoxon"
+    de_method: str = "wilcoxon"      # EXPLORATORY cell-level test only (rule 4)
     de_logfc_threshold: float = 0.5  # |log2FC| for the n_DE count (single-cell:
                                      # 1.0 is strict; 0.5 is a sensible default)
     de_padj_threshold: float = 0.05
+
+    # Donor-aware PSEUDOBULK is the PRIMARY inferential DE (rule 3): raw counts
+    # summed per (donor x group), CPM-normalised, perturbation-vs-control paired
+    # across donors. Cell-level Wilcoxon is retained only as exploratory
+    # visualisation (rule 4).
+    pseudobulk_min_cells: int = 10        # min cells to form a donor x group sample
+    min_donors_for_confirmatory: int = 3  # < this donors -> exploratory run (rule 5)
 
     # ------------------------------------------------------------------ #
     # Enrichment + activity (Phase 4)                                    #
@@ -115,6 +141,15 @@ class Config:
     data_dir: str = "data"
     figures_dir: str = "outputs/figures"
     outputs_dir: str = "outputs"
+
+    @property
+    def modality_term(self) -> str:
+        """Noun used in prose (rule 1)."""
+        return "transcriptional knockdown" if self.perturbation_modality == "knockdown" else "knockout"
+
+    @property
+    def modality_short(self) -> str:
+        return "KD" if self.perturbation_modality == "knockdown" else "KO"
 
     def with_(self, **kwargs) -> "Config":
         """Return a copy with overrides (frozen dataclass helper)."""
