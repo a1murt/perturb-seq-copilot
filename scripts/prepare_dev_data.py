@@ -45,6 +45,14 @@ def main() -> int:
         adata = adata.mod.get("rna", list(adata.mod.values())[0])
     log(f"  loaded {adata.shape} in {time.time()-t:.0f}s")
 
+    # Use TCR-STIMULATED cells only. This is a proliferation-upon-stimulation
+    # screen, so knockout phenotypes (DGKA, CBLB, PDCD1, …) are expressed under
+    # stimulation; mixing resting cells dilutes the transcriptional signal.
+    stim = [s for s in adata.obs["sample"].unique() if str(s).endswith("_stim")]
+    if stim:
+        adata = adata[adata.obs["sample"].isin(stim)].copy()
+        log(f"  stimulated-only ({stim}): {adata.shape}")
+
     Path("data").mkdir(exist_ok=True)
     raw_path = "data/shifrut_2018.h5ad"
     adata.write_h5ad(raw_path)

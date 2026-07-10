@@ -66,26 +66,40 @@ class Config:
     # ------------------------------------------------------------------ #
     min_cells_per_pert: int = 30     # below this -> flagged "underpowered"
     de_method: str = "wilcoxon"
-    de_logfc_threshold: float = 1.0  # |log2FC| for the n_DE count
+    de_logfc_threshold: float = 0.5  # |log2FC| for the n_DE count (single-cell:
+                                     # 1.0 is strict; 0.5 is a sensible default)
     de_padj_threshold: float = 0.05
 
     # ------------------------------------------------------------------ #
     # Enrichment + activity (Phase 4)                                    #
     # ------------------------------------------------------------------ #
+    # Enrichr library names (verified against the Enrichr API in enrich.py;
+    # unavailable ones are skipped gracefully). C7 immunologic signatures are
+    # not an Enrichr library, so immune relevance is captured via the Hallmark
+    # inflammatory/IFN sets in the ranking step instead.
     enrichr_gene_sets: tuple = (
         "MSigDB_Hallmark_2020",
         "Reactome_2022",
         "GO_Biological_Process_2023",
-        "C7_immunologic_signatures",   # note: gseapy name may vary; enrich.py verifies
     )
     enrichr_organism: str = "human"
+    enrich_top_terms: int = 8
+    enrich_max_genes: int = 300
 
     # ------------------------------------------------------------------ #
     # Ranking (Phase 5)                                                  #
     # ------------------------------------------------------------------ #
     rank_e_test_q_threshold: float = 0.05
+    rank_e_test_n_perms: int = 100   # permutation E-test (100 -> min q ~0.01)
     rank_top_n: int = 6              # deep-interpret this many (5-8)
     run_mixscape: bool = False       # slow; opt-in
+    # Hallmark sets used for the immune-relevance signal in ranking.
+    immune_hallmark_terms: tuple = (
+        "Inflammatory Response", "Interferon Alpha Response",
+        "Interferon Gamma Response", "IL-6/JAK/STAT3 Signaling",
+        "TNF-alpha Signaling via NF-kB", "IL-2/STAT5 Signaling",
+        "Allograft Rejection", "Complement",
+    )
 
     # ------------------------------------------------------------------ #
     # Interpretation layer (Phase 6) — verify model id via claude-api    #
