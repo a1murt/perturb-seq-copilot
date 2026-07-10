@@ -41,7 +41,21 @@
 <div class="wrap">
 
   <h1>Perturb-seq Copilot — Analysis Report</h1>
-  <div class="sub">CRISPR Perturb-seq in primary human T cells · {{ n_perts }} perturbations tested</div>
+  <div class="sub">CRISPR Perturb-seq ({{ cfg.modality_term }}) in primary human T cells ·
+  {{ n_perts }} perturbations tested · {{ n_donors }} donor(s) ·
+  <b>{{ 'CONFIRMATORY' if mode == 'confirmatory' else 'EXPLORATORY' }} run</b></div>
+
+  <div class="banner" style="background:#fdecec;border-color:#e0a3a3">
+  <b>For research use only.</b> {{ ruo.split('.',1)[1].strip() }}</div>
+
+  {% if mode != 'confirmatory' %}
+  <div class="banner"><b>Exploratory run ({{ n_donors }} donor(s)).</b> With fewer than
+  {{ cfg.min_donors_for_confirmatory }} biological replicates, gene-level significance is
+  <b>not established</b>: donor-aware pseudobulk fold-changes are shown as effect sizes, and
+  the differential-expression tables below come from cell-level Wilcoxon, which is
+  <b>exploratory</b> (p-values inflated by pseudoreplication). No target is promoted to a
+  definitive candidate regulator.</div>
+  {% endif %}
 
   {% if offline_stub %}
   <div class="banner"><b>Interpretation ran in offline stub mode.</b> Add <code>ANTHROPIC_API_KEY</code>
@@ -72,9 +86,12 @@
   </div>
 
   <!-- LEADERBOARD -->
-  <h2>Candidate-regulator leaderboard</h2>
-  <div class="sub">Ranked by a transparent multi-criteria composite; E-distance (effect size) is the primary signal,
-  gated on the permutation E-test (q &lt; {{ cfg.rank_e_test_q_threshold }}).</div>
+  <h2>High-impact perturbations</h2>
+  <div class="sub">Ranked by E-distance (an effect-size feature, rule 11) with a coherence composite
+  = z(E-distance) + z(max_enrichment) + z(immune_overlap). DE-gene counts are shown for transparency
+  but are <b>not</b> a ranking feature (dominated by sample size). Promotion to
+  <b>candidate-regulator</b> tier requires a confirmatory run (&ge; {{ cfg.min_donors_for_confirmatory }}
+  donors) and a significant E-test (q &lt; {{ cfg.rank_e_test_q_threshold }}).</div>
   <table>
     <tr>{% for c in leaderboard_cols %}<th class="{{ 'gene' if c=='target' else '' }}">{{ c }}</th>{% endfor %}</tr>
     {% for row in leaderboard %}
@@ -83,31 +100,44 @@
   </table>
 
   <!-- CARDS -->
-  <h2>Top candidate regulators</h2>
+  <h2>Top perturbations — deep dive</h2>
   {% for card in cards %}
   <div class="card">
-    <h3>#{{ loop.index }} · {{ card.gene }}</h3>
-    <div class="sub">{{ card.n_cells }} cells · {{ card.n_de }} DE genes</div>
+    <h3>#{{ loop.index }} · {{ card.gene }} <span class="chip">{{ card.tier }}</span></h3>
+    <div class="sub">{{ card.n_cells }} cells · {{ card.n_donors }} donor(s) ·
+      confirmatory DE (pseudobulk): {{ card.n_de_conf }} · exploratory DE (cell-level): {{ card.n_de_expl }}</div>
     <div class="row">
-      <div>{% if card.volcano %}<img src="{{ card.volcano }}">{% endif %}</div>
       <div>
-        <h3>Top differentially expressed</h3>
+        {% if card.volcano %}<img src="{{ card.volcano }}">{% endif %}
+        <div class="foot">Volcano = exploratory cell-level Wilcoxon.</div>
+      </div>
+      <div>
+        {% if card.pb_top %}
+        <h3>Primary: donor-level pseudobulk (effect size)</h3>
         <table>
-          <tr><th class="gene">up</th><th>log2FC</th><th>padj</th></tr>
+          <tr><th class="gene">gene</th><th>donor log2FC</th><th>padj</th></tr>
+          {% for g in card.pb_top %}<tr><td class="gene">{{ g.gene }}</td><td>{{ g.log2fc }}</td><td>{{ '%.1e'|format(g.padj) }}</td></tr>{% endfor %}
+        </table>
+        <div class="foot">padj here is confirmatory only in a confirmatory run.</div>
+        {% endif %}
+        <h3>Exploratory: top cell-level DE</h3>
+        <table>
+          <tr><th class="gene">up</th><th>log2FC</th><th>padj*</th></tr>
           {% for g in card.top_up %}<tr><td class="gene">{{ g.gene }}</td><td>{{ g.log2fc }}</td><td>{{ '%.1e'|format(g.padj) }}</td></tr>{% endfor %}
           {% if not card.top_up %}<tr><td colspan="3" style="text-align:left">no genes above threshold</td></tr>{% endif %}
         </table>
         {% if card.top_down %}
         <table>
-          <tr><th class="gene">down</th><th>log2FC</th><th>padj</th></tr>
+          <tr><th class="gene">down</th><th>log2FC</th><th>padj*</th></tr>
           {% for g in card.top_down %}<tr><td class="gene">{{ g.gene }}</td><td>{{ g.log2fc }}</td><td>{{ '%.1e'|format(g.padj) }}</td></tr>{% endfor %}
         </table>
         {% endif %}
+        <div class="foot">*exploratory — pseudoreplicated cell-level p-values.</div>
       </div>
     </div>
 
     {% if card.pathways %}
-    <h3>Enriched pathways</h3>
+    <h3>Enriched pathways <small class="foot">(exploratory gene lists)</small></h3>
     <div class="chips">{% for p in card.pathways %}<span class="chip">{{ p.term }} <small>({{ p.gene_set }}, {{ p.padj }})</small></span>{% endfor %}</div>
     {% endif %}
 
@@ -116,8 +146,9 @@
       <h3>Interpretation</h3>
       <p><span class="lab">Takeaway.</span> {{ card.interp.get('takeaway','') }}</p>
       <p><span class="lab">What the data shows.</span> {{ card.interp.get('what_the_data_shows','') }}</p>
-      <p><span class="lab">Plausible mechanism (interpretation).</span> {{ card.interp.get('plausible_mechanism','') }}</p>
+      <p><span class="lab">Biological interpretation (hypothesis).</span> {{ card.interp.get('biological_interpretation', card.interp.get('plausible_mechanism','')) }}</p>
       <div class="exp"><b>Testable experiment.</b> {{ card.interp.get('testable_experiment','') }}</div>
+      {% if card.interp.get('limitations') %}<p class="foot"><b>Limitations.</b> {{ card.interp.get('limitations') }}</p>{% endif %}
       <p class="foot">confidence: {{ card.interp.get('confidence','–') }}</p>
     </div>
     {% endif %}
@@ -127,19 +158,28 @@
   <!-- METHODS -->
   <h2>Methods &amp; limitations</h2>
   <ul style="font-size:13px">
+    <li><b>Input:</b> processed single-cell count matrix (not raw sequencing reads) with perturbation
+        and donor metadata. Modality: <b>{{ cfg.modality_term }}</b>.</li>
     <li><b>QC:</b> min {{ cfg.qc_min_genes }} / max {{ cfg.qc_max_genes }} genes per cell, &le; {{ cfg.qc_max_pct_mito }}% mito,
         Scrublet doublet removal; genes in &lt; {{ cfg.qc_min_cells_per_gene }} cells dropped.</li>
     <li><b>Normalization:</b> total-count to {{ '%g'|format(cfg.normalize_target_sum) }} then log1p; HVG (seurat_v3), PCA/UMAP/Leiden.</li>
-    <li><b>DE:</b> Wilcoxon rank-sum (tie-corrected), one-vs-control per target gene. <b>Single-cell p-values are
-        inflated by pseudoreplication</b> (each cell treated as independent) — treat DE-gene counts as relative,
-        not absolute. Pseudobulk + pydeseq2 is the rigorous follow-up.</li>
-    <li><b>Enrichment:</b> gseapy/Enrichr against {{ cfg.enrichr_gene_sets|join(', ') }}.</li>
-    <li><b>Activity:</b> decoupler ULM with CollecTRI (TF) and PROGENy (pathway) priors; shifts are group-mean minus control-mean.</li>
-    <li><b>Ranking:</b> pertpy E-distance in PCA space with a {{ cfg.rank_e_test_n_perms }}-permutation E-test;
-        composite = z(E-distance) + z(n_DE) + z(max_enrichment) + z(immune_overlap), gated on q &lt; {{ cfg.rank_e_test_q_threshold }}.</li>
+    <li><b>Primary DE (inferential):</b> donor-aware <b>pseudobulk</b> — raw counts summed per (donor &times; group),
+        log2-CPM, perturbation-vs-control <b>paired across donors</b> (BH-FDR). Cells are not treated as independent
+        replicates. This run had <b>{{ n_donors }} donor(s)</b> &rArr;
+        <b>{{ 'confirmatory' if mode == 'confirmatory' else 'exploratory (gene-level significance not established)' }}</b>.
+        With more donors, summed-count DESeq2 is the rigorous upgrade.</li>
+    <li><b>Exploratory DE:</b> cell-level Wilcoxon (tie-corrected), one-vs-control. Shown for visualisation only;
+        p-values are inflated by pseudoreplication.</li>
+    <li><b>Enrichment:</b> gseapy/Enrichr against {{ cfg.enrichr_gene_sets|join(', ') }}, up/down lists separately.</li>
+    <li><b>Activity:</b> decoupler ULM with CollecTRI (TF) and PROGENy (pathway) priors; shifts are group-mean minus control-mean (supporting evidence only).</li>
+    <li><b>Ranking:</b> pertpy E-distance in PCA space (effect size) with a {{ cfg.rank_e_test_n_perms }}-permutation E-test;
+        composite = z(E-distance) + z(max_enrichment) + z(immune_overlap). n_DE is <b>not</b> a ranking feature.
+        First ranking is "high-impact perturbations"; promotion to "candidate-regulator" needs a confirmatory run
+        and a significant E-test. The E-test does not model donor structure.</li>
     <li><b>Interpretation:</b> Claude ({{ cfg.interpret_model }}) receives only computed facts (no raw matrices);
-        outputs are hypotheses to verify at the bench.</li>
+        outputs are hypotheses to verify at the bench, with observation separated from interpretation.</li>
   </ul>
+  <p class="foot" style="font-weight:600">{{ ruo }}</p>
   <p class="foot">Generated by Perturb-seq Copilot.</p>
 
 </div>

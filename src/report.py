@@ -18,7 +18,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-from src.config import Config
+from src.config import Config, RUO_DISCLAIMER
 
 
 def _fig_to_b64(fig) -> str:
@@ -54,16 +54,19 @@ def _volcano(tbl: pd.DataFrame, gene: str, cfg: Config) -> str:
 def build_report(results, cfg: Config, out_path: str = "outputs/report.html") -> str:
     from jinja2 import Template
 
+    mode = getattr(results, "mode", "exploratory")
+    n_donors = getattr(results, "n_donors", 0)
     lb = results.leaderboard
-    lb_cols = [c for c in ["rank", "target", "e_distance", "e_test_q", "n_DE",
-                           "max_enrichment", "immune_overlap", "top_TF", "top_TF_shift",
-                           "composite", "significant"] if c in lb.columns]
+    lb_cols = [c for c in ["rank", "target", "tier", "e_distance", "e_test_q",
+                           "n_DE_confirmatory", "n_DE_exploratory", "max_enrichment",
+                           "immune_overlap", "top_TF", "top_TF_shift", "composite"]
+               if c in lb.columns]
     leaderboard_records = lb[lb_cols].round(3).to_dict(orient="records")
 
     cards = []
     for gene in results.top_n:
         r = results.de_results.get(gene, {})
-        tbl = r.get("table")
+        tbl = r.get("table")  # exploratory cell-level
         volcano = _volcano(tbl, gene, cfg) if tbl is not None else None
         top_up = top_down = []
         if tbl is not None:
@@ -72,6 +75,12 @@ def build_report(results, cfg: Config, out_path: str = "outputs/report.html") ->
                 ["gene", "log2fc", "padj"]].round(3).to_dict("records")
             top_down = sig[sig["log2fc"] <= -cfg.de_logfc_threshold].nsmallest(6, "log2fc")[
                 ["gene", "log2fc", "padj"]].round(3).to_dict("records")
+        # Primary donor-level pseudobulk fold-changes (effect size).
+        pb = r.get("pseudobulk")
+        pb_top = []
+        if pb is not None:
+            pb_top = pb.reindex(pb["log2fc"].abs().sort_values(ascending=False).index) \
+                .head(6)[["gene", "log2fc", "padj"]].round(3).to_dict("records")
         enr = results.enrichment.get(gene, {})
         pathways = []
         for d in ("up", "down"):
@@ -81,10 +90,14 @@ def build_report(results, cfg: Config, out_path: str = "outputs/report.html") ->
                     pathways.append({"direction": d, "term": row["Term"],
                                      "gene_set": row["Gene_set"],
                                      "padj": f"{row['Adjusted P-value']:.2e}"})
+        lbrow = lb.set_index("target").loc[gene] if gene in lb["target"].values else None
         cards.append({
             "gene": gene, "volcano": volcano, "top_up": top_up, "top_down": top_down,
-            "pathways": pathways, "interp": results.interpretations.get(gene, {}),
-            "n_cells": r.get("n_cells"), "n_de": r.get("n_de"),
+            "pb_top": pb_top, "pathways": pathways,
+            "interp": results.interpretations.get(gene, {}),
+            "n_cells": r.get("n_cells"), "n_donors": r.get("n_donors"),
+            "n_de_conf": r.get("n_de_confirmatory"), "n_de_expl": r.get("n_de_exploratory"),
+            "tier": (str(lbrow["tier"]) if lbrow is not None and "tier" in lbrow.index else "high-impact"),
         })
 
     figs = results.qc.get("figures", []) + results.preprocess.get("figures", [])
@@ -92,6 +105,9 @@ def build_report(results, cfg: Config, out_path: str = "outputs/report.html") ->
 
     context = {
         "cfg": cfg,
+        "ruo": RUO_DISCLAIMER,
+        "mode": mode,
+        "n_donors": n_donors,
         "overview": results.overview,
         "qc": results.qc,
         "preprocess": results.preprocess,
