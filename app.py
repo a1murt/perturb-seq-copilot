@@ -1,0 +1,117 @@
+"""Phase 7/8 — Streamlit no-code front end.
+
+Upload raw counts (or click "Try the example") -> auto-filled config -> Run ->
+results tabs -> download the self-contained HTML report.
+
+    streamlit run app.py
+"""
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+
+import streamlit as st
+
+from src.config import cfg as base_cfg
+from src import io as sio
+from src import pipeline
+from src import report as reporting
+from src import interpret as interp
+
+st.set_page_config(page_title="Perturb-seq Copilot", layout="wide")
+st.title("🧬 Perturb-seq Copilot")
+st.caption("Raw single-cell counts → ranked candidate regulators + testable hypotheses. No code.")
+
+EXAMPLE = base_cfg.dev_subset_path
+
+
+def _load_input():
+    st.subheader("1 · Data")
+    c1, c2 = st.columns([2, 1])
+    with c1:
+        up = st.file_uploader("Upload .h5ad (or a 10x .h5)", type=["h5ad", "h5"])
+    with c2:
+        use_example = st.button("Try the example", use_container_width=True,
+                                help="Shifrut 2018 T-cell CRISPR screen subset")
+    if use_example and Path(EXAMPLE).exists():
+        return sio.load(EXAMPLE), "example (Shifrut 2018)"
+    if up is not None:
+        suffix = Path(up.name).suffix
+        tmp = Path(tempfile.gettempdir()) / f"upload{suffix}"
+        tmp.write_bytes(up.getbuffer())
+        return sio.load(tmp), up.name
+    return None, None
+
+
+def _config_panel(adata):
+    schema = sio.resolve_schema(adata.obs, base_cfg)
+    st.subheader("2 · Configuration (auto-detected — adjust if needed)")
+    cols = list(adata.obs.columns)
+    c1, c2, c3 = st.columns(3)
+    pcol = c1.selectbox("Perturbation column", cols,
+                        index=cols.index(schema["perturbation_col"]) if schema["perturbation_col"] in cols else 0)
+    ccol = c2.selectbox("Control label column", cols,
+                        index=cols.index(schema["control_label_col"]) if schema["control_label_col"] in cols else 0)
+    cvals = [str(v) for v in adata.obs[ccol].unique()]
+    default_cv = schema["control_label_value"] if schema["control_label_value"] in cvals else cvals[0]
+    cval = c3.selectbox("Control value", cvals, index=cvals.index(default_cv))
+
+    with st.expander("QC thresholds"):
+        q1, q2, q3, q4 = st.columns(4)
+        min_g = q1.number_input("min genes/cell", value=base_cfg.qc_min_genes, step=50)
+        max_g = q2.number_input("max genes/cell", value=base_cfg.qc_max_genes, step=100)
+        max_mt = q3.number_input("max % mito", value=float(base_cfg.qc_max_pct_mito), step=1.0)
+        top_n = q4.number_input("top-N to interpret", value=base_cfg.rank_top_n, step=1, min_value=1)
+
+    return base_cfg.with_(perturbation_col=pcol, control_label_col=ccol,
+                          control_label_value=cval, qc_min_genes=int(min_g),
+                          qc_max_genes=int(max_g), qc_max_pct_mito=float(max_mt),
+                          rank_top_n=int(top_n))
+
+
+def main():
+    adata, name = _load_input()
+    if adata is None:
+        st.info("Upload a file or click **Try the example** to begin.")
+        return
+    st.success(f"Loaded **{name}** — {adata.n_obs:,} cells × {adata.n_vars:,} genes")
+
+    cfg = _config_panel(adata)
+    if interp.get_api_key() is None:
+        st.warning("No ANTHROPIC_API_KEY in .env — interpretation will run in offline stub mode.")
+
+    if not st.button("▶ Run analysis", type="primary"):
+        return
+
+    prog = st.progress(0.0, text="Starting…")
+    # Persist upload so the pipeline can (re)load; skip the processed cache for uploads.
+    tmp = Path(tempfile.gettempdir()) / "pscopilot_input.h5ad"
+    adata.write_h5ad(tmp)
+    prog.progress(0.15, text="QC + preprocessing…")
+    res = pipeline.run(str(tmp), cfg, do_interpret=True, processed_cache=None)
+    prog.progress(0.9, text="Building report…")
+    out = reporting.build_report(res, cfg, out_path=str(Path(tempfile.gettempdir()) / "report.html"))
+    prog.progress(1.0, text="Done")
+
+    tab1, tab2, tab3, tab4 = st.tabs(["Leaderboard", "QC", "Regulator cards", "Download"])
+    with tab1:
+        st.dataframe(res.leaderboard, use_container_width=True)
+        if res.overview:
+            st.markdown(f"**Summary.** {res.overview.get('screen_summary','')}  \n"
+                        f"**Headline.** {res.overview.get('headline_regulators','')}")
+    with tab2:
+        st.json(res.qc)
+        for f in res.qc.get("figures", []) + res.preprocess.get("figures", []):
+            if Path(f).exists():
+                st.image(f)
+    with tab3:
+        for gene in res.top_n:
+            with st.expander(f"{gene}"):
+                st.json(res.interpretations.get(gene, {}))
+    with tab4:
+        st.download_button("⬇ Download HTML report", data=Path(out).read_bytes(),
+                           file_name="perturbseq_report.html", mime="text/html")
+
+
+if __name__ == "__main__":
+    main()
