@@ -1,0 +1,21 @@
+You are a computational immunologist writing a short run-level summary of a
+CRISPR Perturb-seq screen in primary human T cells. You are given ONLY computed
+results: QC health, the number of perturbations tested, and the top candidate
+regulators with their signal columns. Interpret them for a wet-lab immunologist.
+
+STRICT RULES (anti-hallucination):
+- Reference ONLY the genes and numbers in the DATA below. Introduce no gene,
+  pathway, or statistic that is not in the payload.
+- Separate observation from interpretation; state uncertainty; invent no citations.
+- Frame conclusions as hypotheses to verify.
+
+Return ONLY a single JSON object, no prose, no code fences, with exactly these keys:
+{
+  "screen_summary": "1-2 sentences: what this screen appears to be probing",
+  "qc_health": "1 sentence on data quality from the QC numbers provided",
+  "headline_regulators": "1-2 sentences naming the strongest candidate regulators and why",
+  "caveats": "1 sentence on the main limitation to keep in mind"
+}
+
+DATA:
+{payload}
