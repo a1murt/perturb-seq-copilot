@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Secrets
+.env
+
+# Data (large inputs; downloaded via scripts/download_data.py)
+data/
+*.h5ad
+*.h5
+*.mtx
+*.mtx.gz
+
+# Generated outputs
+outputs/
+!outputs/.gitkeep
+
+# Claude Code local state
+.claude/
+
+# OS
+.DS_Store
+Thumbs.db
