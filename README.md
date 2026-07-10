@@ -5,8 +5,12 @@ report with QC, per-perturbation differential expression, pathway/TF activity, a
 ranked leaderboard of candidate regulators, and a grounded, testable follow-up
 experiment for each top hit — no code required.
 
-Built phase-by-phase per [`PLAN.md`](PLAN.md). This README is filled out in
-Phase 8; for now it documents setup and the Phase 0 data step.
+Built phase-by-phase per [`PLAN.md`](PLAN.md).
+
+**Pipeline:** upload → `io` (load + schema detect) → `qc` → `preprocess` →
+`de` (Wilcoxon vs control) → `enrich` (gseapy + decoupler TF/pathway activity) →
+`rank` (pertpy E-distance + composite score) → `interpret` (grounded Claude) →
+`report` (self-contained HTML) / `app.py` (Streamlit). See `src/pipeline.py`.
 
 ## Setup
 
@@ -41,3 +45,53 @@ files are 110–160 GB each with a remote-read-hostile HDF5 layout, so it is not
 used for the dev loop. `scripts/download_data.py` lists the bucket;
 `scripts/stream_dev_subset.py` can stream a small cell subset directly from it
 (slow — see the script's header for why).
+
+## Run locally
+
+```bash
+python scripts/run_pipeline.py --fresh          # CLI: prints the analysis gates
+./.venv/Scripts/python.exe -m streamlit run app.py     # the no-code web UI
+python -m pytest tests/test_smoke.py -q         # smoke test
+```
+
+The app opens at http://localhost:8501 — upload an `.h5ad` or click **Try the
+example**, adjust the auto-detected config, **Run**, and **Download** the report.
+
+## Deploy (Docker)
+
+One command brings up the app on a server. Runtime needs outbound internet
+(Enrichr, OmniPath, and the Anthropic API); allow ~4 GB RAM for a pipeline run.
+
+```bash
+cp .env.example .env          # add ANTHROPIC_API_KEY=sk-ant-...   (optional but recommended)
+docker compose up -d --build  # builds the image and starts the app on :8501
+docker compose logs -f        # watch startup
+```
+
+Then browse to `http://<server>:8501`. Put it behind a reverse proxy (nginx/
+Caddy) with TLS for anything public.
+
+- **Reproducible builds:** the image installs from `requirements.lock.txt` (the
+  exact tested versions). `requirements.txt` is the human-readable, looser spec.
+- **API key:** provided via the environment / `.env` — never baked into the
+  image. Without it, interpretation runs in a labelled offline-stub mode; the
+  rest of the pipeline is unaffected.
+- **Example dataset:** `data/dev_subset.h5ad` (~39 MB) is bundled so **Try the
+  example** works out of the box; larger data is gitignored and not shipped.
+- **Config:** server settings live in `.streamlit/config.toml` (headless,
+  `0.0.0.0:8501`, 1 GB max upload).
+
+### Without Docker (systemd)
+
+```ini
+# /etc/systemd/system/perturb-copilot.service
+[Service]
+WorkingDirectory=/opt/perturb-copilot
+Environment=ANTHROPIC_API_KEY=sk-ant-...
+ExecStart=/opt/perturb-copilot/.venv/bin/streamlit run app.py \
+  --server.port=8501 --server.address=0.0.0.0 --server.headless=true
+Restart=always
+[Install]
+WantedBy=multi-user.target
+```
+(Provision the venv with `pip install -r requirements.lock.txt` first.)

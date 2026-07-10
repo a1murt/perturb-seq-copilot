@@ -1,0 +1,26 @@
+# Keep the build context small. Bundle only the example dataset from data/.
+.venv/
+venv/
+.git/
+.github/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.claude/
+CC-Session-Logs/
+
+# Secrets never go into the image
+.env
+
+# Generated outputs
+outputs/
+
+# Data: exclude everything except the small example subset
+data/*
+!data/dev_subset.h5ad
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+*.log
