@@ -1,11 +1,17 @@
-"""Phase 5 — candidate-regulator ranking (the intellectual core).
+"""Phase 5 — high-impact-perturbation ranking (the intellectual core).
 
 Ranks perturbed genes by how strongly and coherently they reshape T-cell state.
-Primary signal = E-distance to control (pertpy) with a permutation E-test
-q-value. A transparent multi-criteria table (each signal as its own column) plus
-a composite z-score, gated on E-test significance.
+Primary signal = E-distance to control (pertpy), an EFFECT-SIZE feature, with a
+permutation E-test q-value (rule 11). The number of DE genes is shown for
+transparency but is deliberately NOT a ranking feature (rule 13: it is dominated
+by sample size and thresholds).
 
-  run_ranking(adata, de_results, enrichment, activity, cfg) -> (leaderboard_df, top_n)
+The first ranking is always "High-impact perturbations" (rule 12). An item is
+promoted to tier "candidate-regulator" ONLY when the run is confirmatory
+(>= min_donors_for_confirmatory donors, rule 5) AND its E-test passes
+q < threshold. In an exploratory run nothing is promoted.
+
+  run_ranking(adata, de_results, enrichment, activity, cfg, mode) -> (leaderboard_df, top_n)
 """
 from __future__ import annotations
 
@@ -67,7 +73,8 @@ def _e_distance_and_test(adata: ad.AnnData, cfg: Config) -> pd.DataFrame:
 
 
 def run_ranking(adata: ad.AnnData, de_results: dict, enrichment: dict,
-                activity: dict, cfg: Config) -> tuple[pd.DataFrame, list[str]]:
+                activity: dict, cfg: Config,
+                mode: str = "exploratory") -> tuple[pd.DataFrame, list[str]]:
     ed = _e_distance_and_test(adata, cfg)
     immune = _immune_gene_universe(cfg.immune_hallmark_terms)
     tf_top = top_tf_shift_per_pert(activity.get("tf_shift"))
@@ -89,7 +96,8 @@ def run_ranking(adata: ad.AnnData, de_results: dict, enrichment: dict,
             "target": gene,
             "e_distance": float(ed["e_distance"].get(gene, np.nan)),
             "e_test_q": float(ed["e_test_q"].get(gene, np.nan)),
-            "n_DE": n_de,
+            "n_DE_confirmatory": int(r.get("n_de_confirmatory", 0)),
+            "n_DE_exploratory": int(r.get("n_de_exploratory", n_de)),
             "max_enrichment": max_enr,
             "immune_overlap": round(immune_overlap, 3),
             "top_TF": tf_name,
@@ -103,13 +111,22 @@ def run_ranking(adata: ad.AnnData, de_results: dict, enrichment: dict,
         sd = s.std(ddof=0)
         return (s - s.mean()) / sd if sd > 1e-9 else s * 0.0
 
-    df["composite"] = z("e_distance") + z("n_DE") + z("max_enrichment") + z("immune_overlap")
-    df["significant"] = df["e_test_q"] < cfg.rank_e_test_q_threshold
+    # Composite deliberately excludes n_DE (rule 13). E-distance is the primary
+    # effect-size signal (rule 11); enrichment strength and immune relevance add
+    # coherence.
+    df["composite"] = z("e_distance") + z("max_enrichment") + z("immune_overlap")
+    df["e_significant"] = df["e_test_q"] < cfg.rank_e_test_q_threshold
 
-    df = df.sort_values(["significant", "composite"], ascending=[False, False])
+    # Promotion to "candidate-regulator" requires a confirmatory run (rule 5)
+    # AND a significant E-test (rule 12). Otherwise everything stays high-impact.
+    confirmatory = (mode == "confirmatory")
+    df["tier"] = np.where(df["e_significant"] & confirmatory,
+                          "candidate-regulator", "high-impact")
+
+    df = df.sort_values(["e_significant", "composite"], ascending=[False, False])
     df["rank"] = np.arange(1, len(df) + 1)
 
-    sig_targets = df[df["significant"]].index.tolist()
+    sig_targets = df[df["e_significant"]].index.tolist()
     pool = sig_targets if sig_targets else df.index.tolist()
     top_n = pool[: cfg.rank_top_n]
     return df.reset_index(), top_n
