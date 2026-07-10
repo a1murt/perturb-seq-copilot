@@ -12,7 +12,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from src.config import cfg as base_cfg
+from src.config import cfg as base_cfg, RUO_DISCLAIMER
 from src import io as sio
 from src import pipeline
 from src import report as reporting
@@ -20,12 +20,21 @@ from src import interpret as interp
 
 st.set_page_config(page_title="Perturb-seq Copilot", layout="wide")
 st.title("🧬 Perturb-seq Copilot")
-st.caption("Raw single-cell counts → ranked candidate regulators + testable hypotheses. No code.")
+st.caption("Processed single-cell counts → ranked high-impact perturbations + testable hypotheses. No code.")
+st.caption(f"⚠️ {RUO_DISCLAIMER}")
 
 EXAMPLE = base_cfg.dev_subset_path
 
 
 def _load_input():
+    """Resolve the active data source.
+
+    Streamlit buttons/uploads are transient — they read True/non-None only on
+    the single rerun right after the interaction. Clicking "Run analysis" is
+    itself a new rerun, on which "Try the example" would already be False and
+    the picked data would vanish. So we latch the chosen source into
+    st.session_state and reload from there on every rerun.
+    """
     st.subheader("1 · Data")
     c1, c2 = st.columns([2, 1])
     with c1:
@@ -33,14 +42,30 @@ def _load_input():
     with c2:
         use_example = st.button("Try the example", use_container_width=True,
                                 help="Shifrut 2018 T-cell CRISPR screen subset")
-    if use_example and Path(EXAMPLE).exists():
+
+    if use_example:
+        st.session_state["source"] = ("example", None, None)
+        st.session_state.pop("results", None)  # new data -> drop stale results
+    elif up is not None:
+        uid = (up.name, up.size)
+        if st.session_state.get("upload_uid") != uid:  # only on a genuinely new file
+            st.session_state["upload_uid"] = uid
+            st.session_state["source"] = ("upload", up.name, up.getvalue())
+            st.session_state.pop("results", None)
+
+    src = st.session_state.get("source")
+    if not src:
+        return None, None
+    kind, name, data = src
+    if kind == "example":
+        if not Path(EXAMPLE).exists():
+            st.error(f"Example data not found at {EXAMPLE}")
+            return None, None
         return sio.load(EXAMPLE), "example (Shifrut 2018)"
-    if up is not None:
-        suffix = Path(up.name).suffix
-        tmp = Path(tempfile.gettempdir()) / f"upload{suffix}"
-        tmp.write_bytes(up.getbuffer())
-        return sio.load(tmp), up.name
-    return None, None
+    suffix = Path(name).suffix
+    tmp = Path(tempfile.gettempdir()) / f"upload{suffix}"
+    tmp.write_bytes(data)
+    return sio.load(tmp), name
 
 
 def _config_panel(adata):
@@ -69,6 +94,18 @@ def _config_panel(adata):
                           rank_top_n=int(top_n))
 
 
+def _run_pipeline(adata, cfg):
+    prog = st.progress(0.0, text="Starting…")
+    tmp = Path(tempfile.gettempdir()) / "pscopilot_input.h5ad"
+    adata.write_h5ad(tmp)
+    prog.progress(0.15, text="QC + preprocessing…")
+    res = pipeline.run(str(tmp), cfg, do_interpret=True, processed_cache=None)
+    prog.progress(0.9, text="Building report…")
+    out = reporting.build_report(res, cfg, out_path=str(Path(tempfile.gettempdir()) / "report.html"))
+    prog.progress(1.0, text="Done")
+    return res, out
+
+
 def main():
     adata, name = _load_input()
     if adata is None:
@@ -80,20 +117,23 @@ def main():
     if interp.get_api_key() is None:
         st.warning("No ANTHROPIC_API_KEY in .env — interpretation will run in offline stub mode.")
 
-    if not st.button("▶ Run analysis", type="primary"):
+    if st.button("▶ Run analysis", type="primary"):
+        with st.spinner("Running… QC → DE → enrichment → ranking → interpretation. Takes ~1–3 min."):
+            st.session_state["results"] = _run_pipeline(adata, cfg)
+
+    results = st.session_state.get("results")
+    if not results:
         return
+    res, out = results
 
-    prog = st.progress(0.0, text="Starting…")
-    # Persist upload so the pipeline can (re)load; skip the processed cache for uploads.
-    tmp = Path(tempfile.gettempdir()) / "pscopilot_input.h5ad"
-    adata.write_h5ad(tmp)
-    prog.progress(0.15, text="QC + preprocessing…")
-    res = pipeline.run(str(tmp), cfg, do_interpret=True, processed_cache=None)
-    prog.progress(0.9, text="Building report…")
-    out = reporting.build_report(res, cfg, out_path=str(Path(tempfile.gettempdir()) / "report.html"))
-    prog.progress(1.0, text="Done")
+    if getattr(res, "mode", "exploratory") == "confirmatory":
+        st.success(f"Confirmatory run — donor-aware pseudobulk across {res.n_donors} donors.")
+    else:
+        st.warning(f"Exploratory run — {res.n_donors} donor(s) (< {base_cfg.min_donors_for_confirmatory}). "
+                   "Gene-level significance is not established; nothing is promoted to a definitive "
+                   "candidate regulator. Effect sizes (E-distance, pseudobulk fold-changes) are shown.")
 
-    tab1, tab2, tab3, tab4 = st.tabs(["Leaderboard", "QC", "Regulator cards", "Download"])
+    tab1, tab2, tab3, tab4 = st.tabs(["High-impact perturbations", "QC", "Deep-dive cards", "Download"])
     with tab1:
         st.dataframe(res.leaderboard, use_container_width=True)
         if res.overview:
