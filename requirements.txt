@@ -18,6 +18,7 @@ s3fs==2026.6.0        # anonymous S3 (UNSIGNED); pulls fsspec + aiobotocore
 scanpy
 scikit-learn
 scikit-misc          # seurat_v3 HVG flavor
+scikit-image         # required by sc.pp.scrublet (doublets)
 leidenalg
 igraph
 matplotlib
@@ -28,6 +29,7 @@ decoupler
 
 # --- Phase 5: Perturb-seq effect size / mixscape ---
 pertpy
+filelock             # pertpy dataset downloader dependency
 
 # --- Phase 6: interpretation layer ---
 anthropic
