@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Perturb-seq Copilot — Report</title>
+<style>
+  :root { --fg:#1a1a1a; --muted:#666; --line:#e3e3e3; --accent:#b3202c; --bg:#fff; --chip:#f4f4f6; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+         color: var(--fg); background: var(--bg); margin: 0; line-height: 1.5; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 28px 22px 80px; }
+  h1 { font-size: 26px; margin: 0 0 2px; }
+  h2 { font-size: 19px; margin: 34px 0 12px; padding-bottom: 6px; border-bottom: 2px solid var(--line); }
+  h3 { font-size: 15px; margin: 16px 0 6px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 6px; }
+  .banner { background:#fff6e6; border:1px solid #f0d38a; padding:10px 12px; border-radius:8px; font-size:13px; margin:14px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; margin: 8px 0; }
+  th, td { border: 1px solid var(--line); padding: 5px 8px; text-align: right; }
+  th { background: #fafafa; }
+  td.gene, th.gene { text-align: left; font-weight: 600; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(140px,1fr)); gap: 10px; }
+  .kpi { background: var(--chip); border-radius: 8px; padding: 10px 12px; }
+  .kpi .n { font-size: 20px; font-weight: 700; }
+  .kpi .l { font-size: 12px; color: var(--muted); }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin: 16px 0; }
+  .card h3 { margin-top: 0; font-size: 17px; color: var(--accent); }
+  .row { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; }
+  .row > div { flex: 1 1 260px; min-width: 240px; }
+  img { max-width: 100%; border: 1px solid var(--line); border-radius: 6px; }
+  .interp p { margin: 6px 0; font-size: 13.5px; }
+  .interp .lab { font-weight: 700; color: var(--accent); }
+  .exp { background:#f0f7f0; border-left:3px solid #2e7d32; padding:8px 12px; border-radius:0 6px 6px 0; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; }
+  .chip { background: var(--chip); border-radius: 12px; padding: 2px 9px; font-size: 12px; }
+  .foot { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  code { background: var(--chip); padding: 1px 4px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>Perturb-seq Copilot — Analysis Report</h1>
+  <div class="sub">CRISPR Perturb-seq in primary human T cells · {{ n_perts }} perturbations tested</div>
+
+  {% if offline_stub %}
+  <div class="banner"><b>Interpretation ran in offline stub mode.</b> Add <code>ANTHROPIC_API_KEY</code>
+  to <code>.env</code> and re-run to replace the placeholder text with real grounded Claude interpretations.</div>
+  {% endif %}
+
+  <!-- EXEC SUMMARY -->
+  <h2>Executive summary</h2>
+  {% if overview %}
+  <p>{{ overview.get('screen_summary','') }}</p>
+  <p><b>QC:</b> {{ overview.get('qc_health','') }}</p>
+  <p><b>Headline regulators:</b> {{ overview.get('headline_regulators','') }}</p>
+  <p class="foot">{{ overview.get('caveats','') }}</p>
+  {% endif %}
+
+  <!-- QC -->
+  <h2>Quality control</h2>
+  <div class="grid">
+    <div class="kpi"><div class="n">{{ '{:,}'.format(qc.get('n_cells_in',0)) }}</div><div class="l">cells in</div></div>
+    <div class="kpi"><div class="n">{{ '{:,}'.format(qc.get('n_cells_out',0)) }}</div><div class="l">cells kept</div></div>
+    <div class="kpi"><div class="n">{{ qc.get('drops',{}).get('high_pct_mito',0) }}</div><div class="l">high-mito dropped</div></div>
+    <div class="kpi"><div class="n">{{ qc.get('drops',{}).get('doublets',0) }}</div><div class="l">doublets dropped</div></div>
+    <div class="kpi"><div class="n">{{ '{:,}'.format(qc.get('n_genes_out',0)) }}</div><div class="l">genes kept</div></div>
+    <div class="kpi"><div class="n">{{ preprocess.get('n_leiden_clusters','–') }}</div><div class="l">cell-state clusters</div></div>
+  </div>
+  <div class="row" style="margin-top:12px">
+    {% for f in qc_figs %}<div><img src="{{ f }}"></div>{% endfor %}
+  </div>
+
+  <!-- LEADERBOARD -->
+  <h2>Candidate-regulator leaderboard</h2>
+  <div class="sub">Ranked by a transparent multi-criteria composite; E-distance (effect size) is the primary signal,
+  gated on the permutation E-test (q &lt; {{ cfg.rank_e_test_q_threshold }}).</div>
+  <table>
+    <tr>{% for c in leaderboard_cols %}<th class="{{ 'gene' if c=='target' else '' }}">{{ c }}</th>{% endfor %}</tr>
+    {% for row in leaderboard %}
+    <tr>{% for c in leaderboard_cols %}<td class="{{ 'gene' if c=='target' else '' }}">{{ row[c] }}</td>{% endfor %}</tr>
+    {% endfor %}
+  </table>
+
+  <!-- CARDS -->
+  <h2>Top candidate regulators</h2>
+  {% for card in cards %}
+  <div class="card">
+    <h3>#{{ loop.index }} · {{ card.gene }}</h3>
+    <div class="sub">{{ card.n_cells }} cells · {{ card.n_de }} DE genes</div>
+    <div class="row">
+      <div>{% if card.volcano %}<img src="{{ card.volcano }}">{% endif %}</div>
+      <div>
+        <h3>Top differentially expressed</h3>
+        <table>
+          <tr><th class="gene">up</th><th>log2FC</th><th>padj</th></tr>
+          {% for g in card.top_up %}<tr><td class="gene">{{ g.gene }}</td><td>{{ g.log2fc }}</td><td>{{ '%.1e'|format(g.padj) }}</td></tr>{% endfor %}
+          {% if not card.top_up %}<tr><td colspan="3" style="text-align:left">no genes above threshold</td></tr>{% endif %}
+        </table>
+        {% if card.top_down %}
+        <table>
+          <tr><th class="gene">down</th><th>log2FC</th><th>padj</th></tr>
+          {% for g in card.top_down %}<tr><td class="gene">{{ g.gene }}</td><td>{{ g.log2fc }}</td><td>{{ '%.1e'|format(g.padj) }}</td></tr>{% endfor %}
+        </table>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if card.pathways %}
+    <h3>Enriched pathways</h3>
+    <div class="chips">{% for p in card.pathways %}<span class="chip">{{ p.term }} <small>({{ p.gene_set }}, {{ p.padj }})</small></span>{% endfor %}</div>
+    {% endif %}
+
+    {% if card.interp %}
+    <div class="interp">
+      <h3>Interpretation</h3>
+      <p><span class="lab">Takeaway.</span> {{ card.interp.get('takeaway','') }}</p>
+      <p><span class="lab">What the data shows.</span> {{ card.interp.get('what_the_data_shows','') }}</p>
+      <p><span class="lab">Plausible mechanism (interpretation).</span> {{ card.interp.get('plausible_mechanism','') }}</p>
+      <div class="exp"><b>Testable experiment.</b> {{ card.interp.get('testable_experiment','') }}</div>
+      <p class="foot">confidence: {{ card.interp.get('confidence','–') }}</p>
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+
+  <!-- METHODS -->
+  <h2>Methods &amp; limitations</h2>
+  <ul style="font-size:13px">
+    <li><b>QC:</b> min {{ cfg.qc_min_genes }} / max {{ cfg.qc_max_genes }} genes per cell, &le; {{ cfg.qc_max_pct_mito }}% mito,
+        Scrublet doublet removal; genes in &lt; {{ cfg.qc_min_cells_per_gene }} cells dropped.</li>
+    <li><b>Normalization:</b> total-count to {{ '%g'|format(cfg.normalize_target_sum) }} then log1p; HVG (seurat_v3), PCA/UMAP/Leiden.</li>
+    <li><b>DE:</b> Wilcoxon rank-sum (tie-corrected), one-vs-control per target gene. <b>Single-cell p-values are
+        inflated by pseudoreplication</b> (each cell treated as independent) — treat DE-gene counts as relative,
+        not absolute. Pseudobulk + pydeseq2 is the rigorous follow-up.</li>
+    <li><b>Enrichment:</b> gseapy/Enrichr against {{ cfg.enrichr_gene_sets|join(', ') }}.</li>
+    <li><b>Activity:</b> decoupler ULM with CollecTRI (TF) and PROGENy (pathway) priors; shifts are group-mean minus control-mean.</li>
+    <li><b>Ranking:</b> pertpy E-distance in PCA space with a {{ cfg.rank_e_test_n_perms }}-permutation E-test;
+        composite = z(E-distance) + z(n_DE) + z(max_enrichment) + z(immune_overlap), gated on q &lt; {{ cfg.rank_e_test_q_threshold }}.</li>
+    <li><b>Interpretation:</b> Claude ({{ cfg.interpret_model }}) receives only computed facts (no raw matrices);
+        outputs are hypotheses to verify at the bench.</li>
+  </ul>
+  <p class="foot">Generated by Perturb-seq Copilot.</p>
+
+</div>
+</body>
+</html>
