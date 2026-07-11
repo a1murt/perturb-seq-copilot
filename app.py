@@ -145,9 +145,56 @@ def main():
             if Path(f).exists():
                 st.image(f)
     with tab3:
-        for gene in res.top_n:
-            with st.expander(f"{gene}"):
-                st.json(res.interpretations.get(gene, {}))
+        tier_map = (dict(zip(res.leaderboard["target"], res.leaderboard["tier"]))
+                    if "tier" in res.leaderboard.columns else {})
+        for i, gene in enumerate(res.top_n):
+            r = res.de_results.get(gene, {})
+            ig = res.interpretations.get(gene, {})
+            tier = tier_map.get(gene, "high-impact")
+            with st.expander(f"#{i+1} · {gene} — {tier}", expanded=(i == 0)):
+                st.caption(
+                    f"{r.get('n_cells','?')} cells · {r.get('n_donors','?')} donor(s) · "
+                    f"confirmatory DE (pseudobulk): {r.get('n_de_confirmatory','?')} · "
+                    f"exploratory DE (cell-level): {r.get('n_de_exploratory','?')}")
+
+                if ig.get("takeaway"):
+                    st.markdown(f"**Takeaway.** {ig['takeaway']}")
+                if ig.get("what_the_data_shows"):
+                    st.markdown(f"**What the data shows.** {ig['what_the_data_shows']}")
+                bio = ig.get("biological_interpretation") or ig.get("plausible_mechanism")
+                if bio:
+                    st.markdown(f"**Biological interpretation (hypothesis).** {bio}")
+                if ig.get("testable_experiment"):
+                    st.success(f"**Testable experiment.** {ig['testable_experiment']}")
+                if ig.get("limitations"):
+                    st.caption(f"**Limitations.** {ig['limitations']}")
+                if ig.get("confidence"):
+                    st.caption(f"confidence: {ig['confidence']}")
+
+                c1, c2 = st.columns(2)
+                pb = r.get("pseudobulk")
+                if pb is not None and not pb.empty:
+                    with c1:
+                        st.markdown("**Primary — donor-level pseudobulk** (effect size)")
+                        top = pb.reindex(pb["log2fc"].abs().sort_values(ascending=False).index)
+                        st.dataframe(top.head(8)[["gene", "log2fc", "padj"]],
+                                     use_container_width=True, hide_index=True)
+                tbl = r.get("table")
+                if tbl is not None and not tbl.empty:
+                    with c2:
+                        st.markdown("**Exploratory — cell-level DE** *(pseudoreplicated)*")
+                        sig = tbl[tbl["padj"] < base_cfg.de_padj_threshold]
+                        st.dataframe(sig.head(8)[["gene", "log2fc", "padj"]],
+                                     use_container_width=True, hide_index=True)
+
+                enr = res.enrichment.get(gene, {})
+                terms = []
+                for d in ("up", "down"):
+                    df = enr.get(d)
+                    if df is not None and hasattr(df, "empty") and not df.empty:
+                        terms += [f"{row['Term']} ({row['Gene_set']})" for _, row in df.head(4).iterrows()]
+                if terms:
+                    st.markdown("**Enriched pathways** *(exploratory)* · " + " · ".join(terms))
     with tab4:
         st.download_button("⬇ Download HTML report", data=Path(out).read_bytes(),
                            file_name="perturbseq_report.html", mime="text/html")
