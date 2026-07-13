@@ -108,6 +108,7 @@ def build_report(results, cfg: Config, out_path: str = "outputs/report.html") ->
         "ruo": RUO_DISCLAIMER,
         "mode": mode,
         "n_donors": n_donors,
+        "sample_desc": getattr(results, "sample_desc", "cells"),
         "overview": results.overview,
         "qc": results.qc,
         "preprocess": results.preprocess,

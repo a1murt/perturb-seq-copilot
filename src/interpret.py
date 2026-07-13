@@ -69,7 +69,7 @@ def _sig_note(mode: str, n_donors: int) -> str:
 
 def build_regulator_payload(gene: str, de_results: dict, enrichment: dict,
                             activity: dict, leaderboard: pd.DataFrame, cfg: Config,
-                            mode: str = "exploratory") -> dict:
+                            mode: str = "exploratory", sample_desc: str = "cells") -> dict:
     r = de_results.get(gene, {})
     n_donors = int(r.get("n_donors", 0))
 
@@ -116,6 +116,7 @@ def build_regulator_payload(gene: str, de_results: dict, enrichment: dict,
 
     return {
         "target_gene": gene,
+        "sample": sample_desc,
         "perturbation_modality": cfg.modality_term,
         "run_mode": mode,
         "n_donors": n_donors,
@@ -137,7 +138,8 @@ def build_regulator_payload(gene: str, de_results: dict, enrichment: dict,
 
 
 def build_overview_payload(qc: dict, leaderboard: pd.DataFrame, top_n: list, cfg: Config,
-                           mode: str = "exploratory", n_donors: int = 0) -> dict:
+                           mode: str = "exploratory", n_donors: int = 0,
+                           sample_desc: str = "cells") -> dict:
     lb = leaderboard.copy()
     cols = [c for c in ["target", "e_distance", "e_test_q", "n_DE_exploratory",
                         "immune_overlap", "tier", "rank"] if c in lb.columns]
@@ -145,6 +147,7 @@ def build_overview_payload(qc: dict, leaderboard: pd.DataFrame, top_n: list, cfg
     return {
         "run_mode": mode,
         "n_donors": n_donors,
+        "sample": sample_desc,
         "perturbation_modality": cfg.modality_term,
         "significance_note": _sig_note(mode, n_donors),
         "n_cells_kept": qc.get("n_cells_out"),
@@ -214,7 +217,7 @@ def _stub_regulator(payload: dict) -> dict:
 def _stub_overview(payload: dict) -> dict:
     regs = ", ".join(r.get("target", "?") for r in payload.get("top_high_impact_perturbations", [])[:3])
     return {
-        "screen_summary": "[offline stub] CRISPR Perturb-seq screen in primary human T cells.",
+        "screen_summary": f"[offline stub] CRISPR Perturb-seq screen in {payload.get('sample', 'cells')}.",
         "qc_health": f"{payload.get('n_cells_kept')} cells kept, "
                      f"{payload.get('pct_dropped')}% dropped.",
         "headline_regulators": f"Top high-impact perturbations by E-distance: {regs}.",

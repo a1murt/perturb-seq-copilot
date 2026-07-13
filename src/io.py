@@ -107,6 +107,38 @@ def resolve_schema(obs: pd.DataFrame, cfg: Config) -> dict:
             "control_label_value": cval, "schema_matched": matched}
 
 
+def _single_value(obs: pd.DataFrame, col: str) -> Optional[str]:
+    """Return the sole non-trivial value of a column, else None."""
+    if col not in obs.columns:
+        return None
+    vals = [str(v).strip() for v in obs[col].dropna().unique()
+            if str(v).strip().lower() not in ("", "nan", "none", "na", "unknown")]
+    return vals[0] if len(vals) == 1 else None
+
+
+def describe_sample(obs: pd.DataFrame) -> str:
+    """Human-readable biological system from metadata columns, so prose is not
+    hardcoded to one dataset (e.g. 'primary human T cells' vs 'Jurkat T-cell
+    line'). Falls back gracefully when columns are absent."""
+    organism = _single_value(obs, "organism")
+    celltype = _single_value(obs, "celltype") or "cells"
+    cell_line = _single_value(obs, "cell_line")
+    tissue = _single_value(obs, "tissue_type")
+
+    ct_singular = celltype[:-1] if celltype.lower().endswith("s") else celltype  # "T cells"->"T cell"
+
+    if cell_line:  # a cell line, not primary material
+        name = cell_line
+        for suf in (" cells", " Cells", " cell line", " Cell Line", " line"):
+            if name.endswith(suf):
+                name = name[: -len(suf)]
+        desc = f"{name.strip()} {ct_singular} line"           # "Jurkat T-cell line"
+        return f"{desc} ({organism})" if organism else desc
+    if tissue and tissue.lower() == "primary":
+        return " ".join(p for p in ("primary", organism, celltype) if p)  # "primary human T cells"
+    return " ".join(p for p in (organism, celltype) if p) or celltype
+
+
 # --------------------------------------------------------------------------- #
 # Introspection
 # --------------------------------------------------------------------------- #

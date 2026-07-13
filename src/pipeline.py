@@ -38,6 +38,7 @@ class Results:
     top_n: list
     mode: str = "exploratory"          # "confirmatory" | "exploratory" (rules 3-5)
     n_donors: int = 0
+    sample_desc: str = "cells"         # biological system, read from metadata
     interpretations: dict = field(default_factory=dict)
     overview: dict = field(default_factory=dict)
     timings: dict = field(default_factory=dict)
@@ -67,7 +68,8 @@ def run(path: str, cfg: Config = default_cfg, *, do_interpret: bool = True,
             Path(processed_cache).parent.mkdir(parents=True, exist_ok=True)
             adata.write_h5ad(processed_cache, compression="gzip")
         t["qc_preprocess"] = time.time() - t0
-    _log(f"QC/preprocess ready: {adata.shape}")
+    sample_desc = sio.describe_sample(adata.obs)
+    _log(f"QC/preprocess ready: {adata.shape} | sample: {sample_desc}")
 
     t0 = time.time(); de_results, de_summary = run_de(adata, cfg); t["de"] = time.time() - t0
     mode = de_summary.attrs.get("mode", "exploratory")
@@ -92,15 +94,15 @@ def run(path: str, cfg: Config = default_cfg, *, do_interpret: bool = True,
     res = Results(adata=adata, qc=qc, preprocess=pp, de_results=de_results,
                   de_summary=de_summary, enrichment=enrichment, activity=activity,
                   leaderboard=leaderboard, top_n=top_n, mode=mode, n_donors=n_donors,
-                  timings=t)
+                  sample_desc=sample_desc, timings=t)
 
     if do_interpret:
         t0 = time.time()
         res.overview = interp.interpret_overview(
-            interp.build_overview_payload(qc, leaderboard, top_n, cfg, mode, n_donors), cfg)
+            interp.build_overview_payload(qc, leaderboard, top_n, cfg, mode, n_donors, sample_desc), cfg)
         for gene in top_n:
             payload = interp.build_regulator_payload(gene, de_results, enrichment,
-                                                     activity, leaderboard, cfg, mode)
+                                                     activity, leaderboard, cfg, mode, sample_desc)
             res.interpretations[gene] = interp.interpret_regulator(payload, cfg)
         t["interpret"] = time.time() - t0
         _log(f"interpretation done (offline_stub={interp.get_api_key() is None})")
