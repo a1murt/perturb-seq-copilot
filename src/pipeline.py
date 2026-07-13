@@ -50,8 +50,19 @@ def _log(msg):
 
 def run(path: str, cfg: Config = default_cfg, *, do_interpret: bool = True,
         do_enrich: bool = True, do_activity: bool = True,
-        processed_cache: str | None = "data/dev_processed.h5ad") -> Results:
+        processed_cache: str | None = "data/dev_processed.h5ad",
+        progress_cb=None) -> Results:
     t = {}
+
+    def _p(frac, text):
+        """Report real per-stage progress to a UI callback (no-op if absent)."""
+        if progress_cb:
+            try:
+                progress_cb(min(max(float(frac), 0.0), 1.0), text)
+            except Exception:
+                pass
+
+    _p(0.03, "Loading + QC…")
 
     # QC + preprocess (use cache if available and fresh)
     if processed_cache and Path(processed_cache).exists():
@@ -71,6 +82,7 @@ def run(path: str, cfg: Config = default_cfg, *, do_interpret: bool = True,
     sample_desc = sio.describe_sample(adata.obs)
     _log(f"QC/preprocess ready: {adata.shape} | sample: {sample_desc}")
 
+    _p(0.30, "Differential expression (donor-aware pseudobulk)…")
     t0 = time.time(); de_results, de_summary = run_de(adata, cfg); t["de"] = time.time() - t0
     mode = de_summary.attrs.get("mode", "exploratory")
     n_donors = int(de_summary.attrs.get("n_donors", 0))
@@ -78,14 +90,17 @@ def run(path: str, cfg: Config = default_cfg, *, do_interpret: bool = True,
 
     enrichment = {}
     if do_enrich:
+        _p(0.45, f"Pathway enrichment ({len(de_results)} perturbations)…")
         t0 = time.time(); enrichment = run_enrichment(de_results, cfg); t["enrich"] = time.time() - t0
         _log("enrichment done")
 
     activity = {"tf_shift": None, "pathway_shift": None}
     if do_activity:
+        _p(0.62, "TF & pathway activity inference…")
         t0 = time.time(); activity = run_activity(adata, cfg); t["activity"] = time.time() - t0
         _log("activity done")
 
+    _p(0.70, "Ranking by E-distance (permutation test)…")
     t0 = time.time()
     leaderboard, top_n = run_ranking(adata, de_results, enrichment, activity, cfg, mode=mode)
     t["rank"] = time.time() - t0
@@ -98,13 +113,18 @@ def run(path: str, cfg: Config = default_cfg, *, do_interpret: bool = True,
 
     if do_interpret:
         t0 = time.time()
+        _p(0.80, "Claude interpretation (overview)…")
         res.overview = interp.interpret_overview(
             interp.build_overview_payload(qc, leaderboard, top_n, cfg, mode, n_donors, sample_desc), cfg)
-        for gene in top_n:
+        n = max(1, len(top_n))
+        for i, gene in enumerate(top_n):
+            _p(0.82 + 0.16 * (i / n), f"Claude interpretation ({gene})…")
             payload = interp.build_regulator_payload(gene, de_results, enrichment,
                                                      activity, leaderboard, cfg, mode, sample_desc)
             res.interpretations[gene] = interp.interpret_regulator(payload, cfg)
         t["interpret"] = time.time() - t0
         _log(f"interpretation done (offline_stub={interp.get_api_key() is None})")
+
+    _p(0.99, "Assembling results…")
 
     return res

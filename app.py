@@ -96,11 +96,17 @@ def _config_panel(adata):
 
 def _run_pipeline(adata, cfg):
     prog = st.progress(0.0, text="Starting…")
+
+    def cb(frac, text):
+        try:
+            prog.progress(frac, text=text)
+        except Exception:
+            pass
+
     tmp = Path(tempfile.gettempdir()) / "pscopilot_input.h5ad"
     adata.write_h5ad(tmp)
-    prog.progress(0.15, text="QC + preprocessing…")
-    res = pipeline.run(str(tmp), cfg, do_interpret=True, processed_cache=None)
-    prog.progress(0.9, text="Building report…")
+    res = pipeline.run(str(tmp), cfg, do_interpret=True, processed_cache=None, progress_cb=cb)
+    prog.progress(0.995, text="Building report…")
     out = reporting.build_report(res, cfg, out_path=str(Path(tempfile.gettempdir()) / "report.html"))
     prog.progress(1.0, text="Done")
     return res, out
