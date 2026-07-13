@@ -210,8 +210,13 @@ def main():
                 if terms:
                     st.markdown("**Enriched pathways** *(exploratory)* · " + " · ".join(terms))
     with tab4:
-        st.download_button("⬇ Download HTML report", data=Path(out).read_bytes(),
-                           file_name="perturbseq_report.html", mime="text/html")
+        try:
+            st.download_button("⬇ Download HTML report", data=Path(out).read_bytes(),
+                               file_name="perturbseq_report.html", mime="text/html",
+                               key="dl_report", use_container_width=True)
+            st.caption(f"Self-contained HTML · {Path(out).stat().st_size // 1024} KB")
+        except Exception as e:
+            st.error(f"Report file unavailable ({e}). Re-run the analysis to regenerate it.")
 
 
 if __name__ == "__main__":
