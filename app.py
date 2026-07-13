@@ -135,7 +135,15 @@ def main():
 
     tab1, tab2, tab3, tab4 = st.tabs(["High-impact perturbations", "QC", "Deep-dive cards", "Download"])
     with tab1:
-        st.dataframe(res.leaderboard, use_container_width=True)
+        # Curated, ordered view for readability (full table is in the report).
+        order = ["rank", "target", "tier", "e_distance", "e_test_q",
+                 "n_DE_confirmatory", "n_DE_exploratory", "max_enrichment",
+                 "immune_overlap", "top_TF", "composite"]
+        disp = res.leaderboard[[c for c in order if c in res.leaderboard.columns]].copy()
+        for c in disp.select_dtypes("number").columns:
+            if c != "rank":
+                disp[c] = disp[c].round(3)
+        st.dataframe(disp, use_container_width=True, hide_index=True)
         if res.overview:
             st.markdown(f"**Summary.** {res.overview.get('screen_summary','')}  \n"
                         f"**Headline.** {res.overview.get('headline_regulators','')}")
