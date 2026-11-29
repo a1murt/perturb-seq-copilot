@@ -8,7 +8,8 @@ experiment for each top hit — no code required.
 Built phase-by-phase per [`PLAN.md`](PLAN.md).
 
 **Pipeline:** upload → `io` (load + schema detect) → `qc` → `preprocess` →
-`de` (Wilcoxon vs control) → `enrich` (gseapy + decoupler TF/pathway activity) →
+`de` (donor-aware pseudobulk vs control; cell-level Wilcoxon is exploratory
+only) → `enrich` (gseapy + decoupler TF/pathway activity) →
 `rank` (pertpy E-distance + composite score) → `interpret` (grounded Claude) →
 `report` (self-contained HTML) / `app.py` (Streamlit). See `src/pipeline.py`.
 
@@ -23,11 +24,12 @@ cp .env.example .env                        # then add your ANTHROPIC_API_KEY
 
 ## Data (Phase 0)
 
-Development uses **Shifrut et al. 2018** — genome-wide CRISPR knockouts in
-primary human T cells (via `pertpy`, downloads in minutes). Same domain as the
-plan's Marson T-cell screen, small enough to iterate on (52k cells), with real
-T-cell regulators as perturbations (PDCD1, HAVCR2, BTLA, CBLB, DGKA, RASA2, …)
-and non-targeting controls.
+Development uses **Shifrut et al. 2018** — the single-cell arm of their CRISPR
+knockout screen in primary human T cells: a targeted guide panel, not a
+genome-wide library (via `pertpy`, downloads in minutes). Same domain as the
+plan's Marson T-cell screen, small enough to iterate on (52k cells, two
+donors), with real T-cell regulators as perturbations (PDCD1, HAVCR2, BTLA,
+CBLB, DGKA, RASA2, …) and non-targeting controls.
 
 ```bash
 python scripts/prepare_dev_data.py          # -> data/shifrut_2018.h5ad + data/dev_subset.h5ad
@@ -35,7 +37,10 @@ python -m src.io data/dev_subset.h5ad --no-subset   # inspect the dev subset
 ```
 
 `dev_subset.h5ad` keeps the control group + the 8 most-populous perturbations
-(~7k cells) so DE/enrichment have signal during development.
+(~7k cells) so DE/enrichment have signal during development. With two donors,
+below the three needed for a confirmatory run, the example runs in
+`exploratory` mode and nothing is promoted to `candidate-regulator` (see
+[`BUILD_LOG.md`](BUILD_LOG.md)).
 
 ### The plan's Marson VCP dataset (supported, not used for dev)
 
