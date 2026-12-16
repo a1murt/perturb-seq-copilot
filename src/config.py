@@ -27,7 +27,7 @@ class Config:
     # perturbation column as the value "control". io.py keeps generic     #
     # auto-detection as the fallback for arbitrary uploads.               #
     #                                                                     #
-    # (The 133 GB Marson 2025 VCP dataset from PLAN.md uses a different   #
+    # (The 133 GB Marson 2025 VCP dataset uses a different                #
     # schema: perturbed_gene_name / guide_type=="non-targeting" /         #
     # low_quality. It remains a supported upload; see docs. It was not    #
     # used for dev because each per-cell file is 110-160 GB with a        #

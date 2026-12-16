@@ -4,7 +4,7 @@
 Cell Ranger .mtx directory, and a 10x .h5). For the Marson 2025 dataset the
 perturbation column and control label are known and set in ``Config``; the
 auto-detection helpers here are the fallback path for arbitrary uploads in the
-shipped UI (PLAN.md Phase 0 / gotcha #1).
+shipped UI.
 
 The subset-selection core (`select_dev_subset_indices`) operates on an ``obs``
 DataFrame alone, so the same logic drives both the in-memory path

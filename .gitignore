@@ -20,7 +20,7 @@ data/
 outputs/
 !outputs/.gitkeep
 
-# Claude Code local state
+# Local tool state
 .claude/
 
 # OS

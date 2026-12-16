@@ -5,13 +5,44 @@ report with QC, per-perturbation differential expression, pathway/TF activity, a
 ranked leaderboard of candidate regulators, and a grounded, testable follow-up
 experiment for each top hit — no code required.
 
-Built phase-by-phase per [`PLAN.md`](PLAN.md).
-
 **Pipeline:** upload → `io` (load + schema detect) → `qc` → `preprocess` →
 `de` (donor-aware pseudobulk vs control; cell-level Wilcoxon is exploratory
 only) → `enrich` (gseapy + decoupler TF/pathway activity) →
 `rank` (pertpy E-distance + composite score) → `interpret` (grounded Claude) →
 `report` (self-contained HTML) / `app.py` (Streamlit). See `src/pipeline.py`.
+
+## Analysis rules
+
+The analysis is specified by fifteen rules for single-cell CRISPR screens.
+Code comments refer to them as "rule N".
+
+1. Use the terms **CRISPRi perturbation** and **transcriptional knockdown**, not knockout, unless the uploaded experiment is explicitly a knockout design.
+2. The application accepts processed count matrices, not FASTQ reads. Do not call them raw sequencing data.
+3. Primary inferential differential expression must be donor- or replicate-aware pseudobulk. Do not treat cells as independent biological replicates.
+4. Cell-level Wilcoxon is allowed only as exploratory visualization and must be labeled exploratory.
+5. If donor, sample, or replicate metadata are absent, do not report confirmatory p-values or definitive candidate regulators. Label the run exploratory.
+6. Analyze Rest, Stim8hr, and Stim48hr separately. Never merge them into one biological ranking.
+7. Use one donor and one condition only for development and smoke tests, never for final biological validation.
+8. Assess knockdown primarily from target-gene expression and guide-level quality metrics. TF or pathway activity is supporting evidence only.
+9. Do not automatically delete weak-response cells as “escapers.” Use study-provided guide metrics first; Mixscale may be added as a supportive continuous analysis.
+10. Run enrichment separately for up- and downregulated genes, use the tested-gene universe for over-representation analysis, and add preranked GSEA on the full statistic.
+11. Use E-distance as an effect-size feature. Apply permutation testing only to a shortlisted eligible set with enough permutations for the intended multiple-testing threshold.
+12. Call the first ranking **High-impact perturbations**. Promote an item to **Candidate regulator** only after quality, reproducibility, on-target, and nonspecific-stress gates pass.
+13. Do not use the number of significant DE genes as a dominant ranking feature; it is strongly affected by sample size and thresholds.
+14. Call `GWCD4i.DE_stats.h5ad` the **study-provided reference differential-expression results**, not ground truth. Align FDR and effect-size thresholds before comparisons.
+15. Every report must state: **For research use only. Not intended for diagnosis, treatment decisions, patient management, or clinical interpretation. AI-generated hypotheses require independent experimental validation.**
+
+Notes:
+
+- A run is confirmatory only with at least three donors
+  (`min_donors_for_confirmatory` in `src/config.py`); otherwise it is
+  exploratory (rule 5).
+- Rules 6 and 14 refer to the Marson genome-scale screen (Rest / Stim8hr /
+  Stim48hr, study-provided reference DE) and do not apply to the Shifrut example.
+- Enrichment runs separately for up- and downregulated genes (Enrichr, default
+  background). The tested-gene universe and preranked GSEA on the full statistic
+  (rule 10) are not yet added.
+- E-distance (rule 11) does not model donor structure.
 
 ## Setup
 
@@ -39,8 +70,8 @@ python -m src.io data/dev_subset.h5ad --no-subset   # inspect the dev subset
 `dev_subset.h5ad` keeps the control group + the 8 most-populous perturbations
 (~7k cells) so DE/enrichment have signal during development. With two donors,
 below the three needed for a confirmatory run, the example runs in
-`exploratory` mode and nothing is promoted to `candidate-regulator` (see
-[`BUILD_LOG.md`](BUILD_LOG.md)).
+`exploratory` mode and nothing is promoted to `candidate-regulator` (rules 5
+and 12).
 
 ### The plan's Marson VCP dataset (supported, not used for dev)
 
