@@ -30,7 +30,7 @@ COPY src/ ./src/
 COPY scripts/ ./scripts/
 COPY prompts/ ./prompts/
 COPY templates/ ./templates/
-COPY app.py README.md PLAN.md ./
+COPY app.py README.md ./
 COPY data/dev_subset.h5ad ./data/dev_subset.h5ad
 
 # Writable dirs + non-root user.
